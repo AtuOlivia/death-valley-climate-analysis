@@ -1,0 +1,392 @@
+---
+title: "Problem Set 2"
+author: "Tong An"
+engine: knitr
+format: 
+  pdf:
+    documentclass: article
+---
+
+```{r setup, include=FALSE}
+library(reticulate)
+use_python("/opt/anaconda3/bin/python", required = TRUE)
+```
+
+# Problem 1 - Death Valley Wedding Climate Analysis
+
+## Part (a) - Download yearly climate data (2020-2025)
+
+```{bash}
+# Create temporary directory for data
+mkdir -p temp/ghcn_data
+
+# Download climate data for 2020-2025
+cd temp/ghcn_data
+
+for year in {2020..2025}; do
+    curl -s -O "https://www1.ncdc.noaa.gov/pub/data/ghcn/daily/by_year/${year}.csv.gz"
+done
+
+# Count observations per year (only print observation counts)
+for file in *.csv.gz; do
+    year=$(basename "$file" .csv.gz)
+    lines=$(gunzip -c "$file" | wc -l)
+    echo "$year: $lines observations"
+done
+
+# Return to main directory
+cd ../..
+```
+
+## Part (b) - Subset to Death Valley station data
+
+```{bash}
+# Download station information file
+cd temp/ghcn_data
+curl -s -O "https://www1.ncdc.noaa.gov/pub/data/ghcn/daily/ghcnd-stations.txt"
+
+# Get Death Valley station ID 
+STATION_ID=$(grep -i "death valley" ghcnd-stations.txt | cut -d' ' -f1)
+echo "Death Valley Station ID: $STATION_ID"
+
+# Create output file for Death Valley March TMAX data
+> death_valley_march_tmax.csv
+
+# Filter data for Death Valley station, TMAX variable, and March data
+for file in *.csv.gz; do
+    year=$(basename "$file" .csv.gz)
+    gunzip -c "$file" | \
+    grep "^$STATION_ID," | \
+    grep ",TMAX," | \
+    grep ",${year}03" >> death_valley_march_tmax.csv
+done
+
+# Show sample of filtered data
+echo "Sample of Death Valley March TMAX data:"
+head -5 death_valley_march_tmax.csv
+
+# Return to main directory
+cd ../..
+```
+
+## Part (c) - Create visualization
+
+The following Python code was used to create the boxplot visualization:
+
+```python
+import pandas as pd
+import matplotlib.pyplot as plt
+
+# Read the data
+df = pd.read_csv('temp/ghcn_data/death_valley_march_tmax.csv', header=None)
+
+# Get temperature values (convert from tenths of degrees)
+temps = df[3] / 10.0
+
+# Get dates and extract day of month
+dates = pd.to_datetime(df[1], format='%Y%m%d')
+days = dates.dt.day
+
+# Create box plot
+plt.figure(figsize=(12, 8))
+plt.boxplot([temps[days == d] for d in range(1, 32)], 
+            labels=range(1, 32))
+
+plt.title('Death Valley March Daily Maximum Temperatures (2020-2025)')
+plt.xlabel('Day of Month')
+plt.ylabel('Temperature (°C)')
+plt.grid(True, alpha=0.3)
+plt.savefig('death_valley_boxplot.png', dpi=300, bbox_inches='tight')
+plt.show()
+```
+
+![Death Valley March Daily Maximum Temperatures](death_valley_boxplot.png)
+
+
+## Part (d) - Generalize the code
+
+```{bash}
+# Generalized weather data function
+get_weather() {
+    # Check for help
+    if [ "$1" = "-h" ]; then
+        echo "Usage: get_weather <location> <variable> <time_period>"
+        echo "Example: get_weather 'Death Valley' 'TMAX' '2020-2025,03'"
+        return 0
+    fi
+    
+    # Check arguments
+    if [ $# -ne 3 ]; then
+        echo "Error: Need 3 arguments. Use 'get_weather -h' for help."
+        return 1
+    fi
+    
+    location="$1"
+    variable="$2"
+    time_period="$3"
+    
+    # Parse time period
+    years=$(echo "$time_period" | cut -d',' -f1)
+    month=$(echo "$time_period" | cut -d',' -f2)
+    start_year=$(echo "$years" | cut -d'-' -f1)
+    end_year=$(echo "$years" | cut -d'-' -f2)
+    
+    # Create temp directory
+    temp_dir=$(mktemp -d)
+    cd "$temp_dir"
+    
+    # Download station list
+    curl -s -O "https://www1.ncdc.noaa.gov/pub/data/ghcn/daily/ghcnd-stations.txt"
+    
+    # Find station ID
+    station_id=$(grep -i "$location" ghcnd-stations.txt | cut -d' ' -f1)
+    station_count=$(grep -i "$location" ghcnd-stations.txt | wc -l)
+    
+    if [ "$station_count" -eq 0 ]; then
+        echo "Error: No station found for '$location'"
+        cd - > /dev/null
+        rm -rf "$temp_dir"
+        return 1
+    fi
+    
+    if [ "$station_count" -gt 1 ]; then
+        echo "Error: Multiple stations found for '$location'"
+        cd - > /dev/null
+        rm -rf "$temp_dir"
+        return 1
+    fi
+    
+    echo "Found station: $station_id"
+    
+    # Download data
+    for year in $(seq $start_year $end_year); do
+        curl -s -O "https://www1.ncdc.noaa.gov/pub/data/ghcn/daily/by_year/${year}.csv.gz"
+    done
+    
+    # Create output file
+    output_file="${location// /_}_${variable}_${month}.csv"
+    > "$output_file"
+    
+    # Filter data
+    for file in *.csv.gz; do
+        year=$(basename "$file" .csv.gz)
+        gunzip -c "$file" | \
+        grep "^$station_id," | \
+        grep ",$variable," | \
+        grep ",${year}${month}" >> "$output_file"
+    done
+    
+    # Move file back
+    mv "$output_file" "$OLDPWD/"
+    
+    # Clean up
+    cd - > /dev/null
+    rm -rf "$temp_dir"
+    
+    echo "Data saved to: $output_file"
+}
+
+# Test the function
+echo "Testing get_weather function:"
+echo ""
+
+# Test help
+echo "1. Help function:"
+get_weather -h
+echo ""
+
+# Test error handling (no arguments)
+echo "2. Error handling test:"
+get_weather
+echo ""
+
+# Test error handling (wrong number of arguments)
+echo "3. Wrong arguments test:"
+get_weather "Death Valley" "TMAX"
+echo ""
+
+# Test function definition (check if function exists)
+echo "4. Function definition test:"
+if type get_weather > /dev/null 2>&1; then
+    echo " Function 'get_weather' is defined"
+else
+    echo "Function 'get_weather' not found"
+fi
+```
+
+# Problem 2 - Testing Improved GitHub Analytics Module
+
+```{python}
+import pytest
+import pandas as pd
+import requests
+
+# Import the functions from your improved script
+import github_analytics_improved as ga
+
+# --- Tests for get_github_commits ---
+
+def test_get_github_commits_success(mocker):
+    """Tests the normal 'happy path' where the API call is successful."""
+    # Arrange: Prepare the mock data and patch the requests.get call
+    mock_api_data = [
+        {
+            "sha": "abc12345",
+            "commit": {
+                "message": "First commit",
+                "author": {"name": "Student A", "date": "2023-09-15T10:00:00Z"},
+            },
+            "author": {"login": "student_a_user"}
+        }
+    ]
+    # Use mocker to replace requests.get with our fake response
+    mocker.patch(
+        "github_analytics_improved.requests.get",
+        return_value=mocker.Mock(status_code=200, json=lambda: mock_api_data)
+    )
+
+    # Act: Call the function we are testing
+    result_df = ga.get_github_commits("test_owner", "test_repo")
+
+    # Assert: Check if the output is what we expect
+    assert isinstance(result_df, pd.DataFrame)
+    assert not result_df.empty
+    assert len(result_df) == 1
+    assert result_df.iloc[0]["author"] == "Student A"
+
+def test_get_github_commits_bad_input():
+    """Tests that the function fails correctly if the owner or repo is empty."""
+    # Using pytest.raises to check that the right error is thrown
+    with pytest.raises(ValueError, match="Owner and repo cannot be empty"):
+        ga.get_github_commits("", "some_repo")
+
+    with pytest.raises(ValueError, match="Owner and repo cannot be empty"):
+        ga.get_github_commits("some_owner", "")
+
+def test_get_github_commits_repo_not_found(mocker):
+    """Tests the error handling for a 404 Not Found response from the API."""
+    # Arrange: Make requests.get return a 404 error
+    mocker.patch(
+        "github_analytics_improved.requests.get",
+        return_value=mocker.Mock(status_code=404)
+    )
+
+    # Act & Assert: Check that this specific error is raised
+    with pytest.raises(ValueError, match="not found"):
+        ga.get_github_commits("bad_owner", "bad_repo")
+
+def test_get_github_commits_network_error(mocker):
+    """Tests what happens if there's a network issue."""
+    # Arrange: Make requests.get simulate a connection error
+    mocker.patch(
+        "github_analytics_improved.requests.get",
+        side_effect=requests.exceptions.ConnectionError("Failed to connect")
+    )
+
+    # Act & Assert
+    with pytest.raises(ConnectionError):
+        ga.get_github_commits("owner", "repo")
+
+
+def test_plot_commits_histogram_logic():
+    """Tests the counting logic of the plotting function (without showing the plot)."""
+    # Arrange: Create a sample DataFrame
+    test_data = pd.DataFrame({
+        'author': ['Andy', 'Candy', 'Andy', 'Leo', 'Andy'],
+    })
+
+    # Act: Call the function
+    author_counts = ga.plot_commits_histogram(test_data)
+
+    # Assert: Check if the counts are correct
+    assert author_counts['Andy'] == 3
+    assert author_counts['Candy'] == 1
+    assert len(author_counts) == 3
+
+def test_get_most_active_user_logic(mocker):
+    """Tests if the function correctly identifies the most active user."""
+    # Arrange: Create sample data and mock the API call for user info
+    test_df = pd.DataFrame({
+        'author': ['Candy', 'Andy', 'Andy'],
+        'author_login': ['candy_user', 'andy_user', 'andy_user']
+    })
+    # Mock the request to get Andy's user info
+    mocker.patch(
+        "github_analytics_improved.requests.get",
+        return_value=mocker.Mock(status_code=200, json=lambda: {'login': 'andy_user', 'followers': 50})
+    )
+
+    # Act: Get the most active user
+    active_user = ga.get_most_active_user(test_df, verbose=False)
+
+    # Assert: Check the result
+    assert active_user is not None
+    assert active_user['login'] == 'andy_user'
+
+# Run tests
+print("Running tests...")
+print("=" * 50)
+
+# Simple test runner
+def test(name, func):
+    try:
+        func()
+        print(f"{name}")
+        return True
+    except Exception as e:
+        print(f"{name}: {e}")
+        return False
+
+# Tests
+from unittest.mock import Mock
+
+# Test 1: API success
+def _test_api():
+    original = ga.requests.get
+    ga.requests.get = Mock(return_value=Mock(
+        status_code=200, 
+        json=lambda: [{
+            "sha": "1",
+            "commit": {
+                "message": "test",
+                "author": {
+                    "name": "Test",
+                    "date": "2023-01-01T00:00:00Z"
+                }
+            },
+            "author": {"login": "test"}
+        }]
+    ))
+    result = ga.get_github_commits("test", "repo")
+    assert isinstance(result, pd.DataFrame) and not result.empty
+    ga.requests.get = original
+
+# Test 2: Input validation
+def _test_input():
+    with pytest.raises(ValueError):
+        ga.get_github_commits("", "repo")
+
+# Test 3: API error
+def _test_error():
+    original = ga.requests.get
+    ga.requests.get = Mock(return_value=Mock(status_code=404))
+    with pytest.raises(ValueError):
+        ga.get_github_commits("bad", "repo")
+    ga.requests.get = original
+
+# Test 4: Plotting
+def _test_plot():
+    data = pd.DataFrame({'author': ['A', 'B', 'A']})
+    counts = ga.plot_commits_histogram(data)
+    assert counts['A'] == 2 and counts['B'] == 1
+
+# Run all tests
+tests = [("API Success", _test_api), ("Input Validation", _test_input), 
+         ("API Error", _test_error), ("Plotting", _test_plot)]
+passed = sum(test(name, func) for name, func in tests)
+if passed == len(tests):
+    print("\nAll tests passed successfully!")
+else:
+    print(f"\n{passed}/{len(tests)} tests passed")
+```
+

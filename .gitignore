@@ -1,0 +1,79 @@
+# .gitignore for individual projects
+# Copy this file to each project directory as .gitignore
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+*.egg-info/
+dist/
+build/
+
+# Jupyter Notebooks
+.ipynb_checkpoints
+*.ipynb_checkpoints/
+
+# R
+.Rhistory
+.Rapp.history
+.RData
+.Ruserdata
+
+# Data files (uncomment if you don't want to upload large data files)
+# *.csv
+# *.pkl
+# *.zip
+# *.gz
+# *.dta
+
+# Output files (PDFs, HTML, images - comment out if you want to include)
+*.pdf
+*.html
+*.png
+*.jpg
+*.jpeg
+*.gif
+*.tex
+
+# Temporary files
+*.tmp
+*.bak
+*.swp
+*~
+.cache/
+
+# IDE
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# Quarto outputs
+*_files/
+*_cache/
+.cache/
+
+# Large files and archives (uncomment if you want to exclude)
+*.zip
+*.tar.gz
+*.7z
+
+# Project specific
+temp/
+archive/
+paper/
+
+# Large data directories (adjust per project)
+# data/raw/
+# temp/
+
